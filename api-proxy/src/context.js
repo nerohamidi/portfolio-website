@@ -21,6 +21,8 @@ Academic Awards: William E. Leonhard Jr. Scholarship, Tau Beta Pi Invitee, Dean'
 
 === EXPERIENCE ===
 Qualcomm, Software Engineering Intern — Algorithms/Data (Jun 2026 – Sep 2026):
+- Algorithms and data work in Python on internal engineering tooling, shipped through a shared Linux codebase with CI.
+- This is all that is public about the internship. Do not describe or speculate about the projects, teams, tools, or technologies involved, and do not infer them from Nero's skills list. If asked for more, say the details are not something Nero shares publicly and offer to talk about his other work.
 
 UC San Diego, Student Researcher (Jan 2026 – Present):
 - Benchmarked a Transformer encoder in PyTorch against the closed-form LMMSE estimator for recovering signals buried in noise; cut error 10.6 dB and beat the best causal linear filter by 1.9 dB.

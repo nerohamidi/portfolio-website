@@ -21,6 +21,7 @@ Based in San Diego, CA. U.S. Citizen.
   <div class="edu-degree">Software Engineering Intern — Algorithms / Data</div>
   <div class="edu-dates">Jun 2026 – Sep 2026</div>
   <ul>
+    <li>Algorithms and data work in Python on internal engineering tooling, shipped through a shared Linux codebase with CI. The specifics are not public.</li>
   </ul>
 </div>
 
