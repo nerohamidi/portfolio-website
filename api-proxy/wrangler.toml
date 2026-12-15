@@ -42,6 +42,16 @@ namespace_id = "1003"
   limit = 12
   period = 60
 
+# The chatbot. A person typing gets nowhere near 8 messages a minute, so this
+# only slows a script down; CHAT_MAX_DAILY_CALLS below is the real ceiling.
+[[ratelimits]]
+name = "CHAT_CALLS"
+namespace_id = "1005"
+
+  [ratelimits.simple]
+  limit = 8
+  period = 60
+
 # Deleting. A person deleting a playlist sends one request per track, so ten is
 # already generous for a hand-driven delete; what this actually shapes is guessing
 # at a clip's delete password, which is checked after this limiter runs.
@@ -75,9 +85,13 @@ CLIP_LOCK_ITERATIONS = "50000"
 # of audio across everyone. See CLIPS.md for why the counter is a floor.
 TRANSCRIBE_MAX_DAILY_SECONDS = "7200"
 TRANSCRIBE_MAX_CHUNK_SECONDS = "30"
-# The transcription model. Needs audio input; the chatbot's model is set in
-# src/index.js and is a separate choice.
+# The transcription model. Needs audio input; the chatbot's is CHAT_MODEL below.
 TRANSCRIBE_MODEL = "gemini-3.7-flash"
+# The chatbot's model, and how many calls it may make a day across everyone.
+# One call is the system prompt plus the conversation (at most ~10k input tokens)
+# and up to 1,024 output tokens including thinking. 0 lifts the daily cap.
+CHAT_MODEL = "gemini-4-hydrogen"
+CHAT_MAX_DAILY_CALLS = "300"
 # Where a share card sends the visitor, appended to whichever allowlisted origin
 # asked for the card. Never taken from the request body: that would make /s/<id>
 # an open redirect wearing a title its sender chose.
