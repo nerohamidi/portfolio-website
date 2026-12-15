@@ -1,5 +1,5 @@
 import { SYSTEM_PROMPT } from './context.js';
-import { handleUpload, handleFetchClip, handleDeleteClip } from './clips.js';
+import { handleUpload, handleFetchClip, handleDeleteClip, envNum } from './clips.js';
 import { handleTranscribe, handleFetchTranscript } from './transcribe.js';
 import { handleCreateShare, handleShareCard, handleDeleteShare } from './share.js';
 
@@ -9,17 +9,56 @@ const ALLOWED_ORIGINS = [
   'http://127.0.0.1:4000',
 ];
 
-const MODEL = 'gemini-3.1-flash-lite-preview';
+// Overridable with CHAT_MODEL in wrangler.toml, so the model can move without a
+// code change.
+const MODEL = 'gemini-4-hydrogen';
+
+// Every chat call spends model tokens on the key's bill, and the origin check only
+// stops browsers: anything else can send the header. So two caps sit in front of
+// the model. CHAT_CALLS (wrangler.toml) slows one address down; this daily budget,
+// counted in R2 across everyone, is the ceiling a stranger rotating addresses
+// still hits. Overridable with CHAT_MAX_DAILY_CALLS; 0 turns it off.
+const MAX_DAILY_CALLS = 300;
 
 // Keep a stranger from turning this proxy into a free general-purpose Gemini relay.
 const MAX_TURNS = 24;
 const MAX_CHARS_PER_TURN = 2000;
 const MAX_CHARS_TOTAL = 16000;
 
+// gemini-4-hydrogen always thinks: a budget of 0 is ignored and 'minimal' is
+// refused, so 'low' is the floor. Its thoughts (~200-300 tokens) count against
+// maxOutputTokens, which is why the ceiling sits above the reply's own length.
 const GENERATION_CONFIG = {
   temperature: 0.7,
-  maxOutputTokens: 512,
+  maxOutputTokens: 1024,
+  thinkingConfig: { thinkingLevel: 'low' },
 };
+
+function today() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+// Same read-add-write counter as transcription's (see addUsage in transcribe.js):
+// two calls landing together can each miss the other's increment, so the day can
+// run a little past the cap, never far. Kept under tx/ so the bucket's 30-day
+// lifecycle rule clears old days.
+async function chatCallsToday(env) {
+  try {
+    const obj = await env.CLIPS.get(`tx/usage/chat/${today()}`);
+    const n = obj ? Number(await obj.text()) : 0;
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function countChatCall(env, used) {
+  try {
+    await env.CLIPS.put(`tx/usage/chat/${today()}`, String(used + 1));
+  } catch {
+    // A lost increment costs accuracy, not the cap: the next call reads again.
+  }
+}
 
 function corsHeaders(origin) {
   return {
@@ -212,8 +251,31 @@ export default {
     const { turns, error } = readTurns(body);
     if (error) return json({ error }, 400, headers);
 
+    // After validation, so a malformed request costs neither the limiter nor R2.
+    if (env.CHAT_CALLS) {
+      const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+      const { success } = await env.CHAT_CALLS.limit({ key: ip });
+      if (!success) {
+        return json({ error: 'Too many messages. Give it a minute.' }, 429, headers);
+      }
+    }
+
+    const dailyCap = envNum(env.CHAT_MAX_DAILY_CALLS, MAX_DAILY_CALLS);
+    if (dailyCap && env.CLIPS) {
+      const used = await chatCallsToday(env);
+      if (used >= dailyCap) {
+        return json({
+          error: 'The assistant has hit its daily limit. It resets at midnight UTC; email nero.hamidi@gmail.com in the meantime.',
+        }, 429, headers);
+      }
+      // Counted before the model call, so a run of failing upstream calls still
+      // spends the budget instead of retrying for free.
+      await countChatCall(env, used);
+    }
+
+    const model = (env.CHAT_MODEL || MODEL).trim();
     const apiUrl =
-      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent` +
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent` +
       `?key=${env.GEMINI_API_KEY}`;
 
     let resp;

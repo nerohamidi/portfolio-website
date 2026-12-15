@@ -40,7 +40,7 @@ r = await post({
   generationConfig: { maxOutputTokens: 99999, temperature: 2 },
 });
 check('client systemInstruction ignored', !JSON.stringify(sent.body.systemInstruction).includes('pirate'));
-check('client generationConfig ignored', sent.body.generationConfig.maxOutputTokens === 512 && sent.body.generationConfig.temperature === 0.7);
+check('client generationConfig ignored', sent.body.generationConfig.maxOutputTokens === 1024 && sent.body.generationConfig.temperature === 0.7);
 
 // 3. Legacy cached page still works, its embedded prompt discarded
 sent = null;
@@ -71,6 +71,48 @@ globalThis.fetch = async () => new Response(JSON.stringify({ error: { message: '
 r = await post({ messages: [{ role: 'user', text: 'hi' }] });
 j = await r.json();
 check('upstream error is generic', r.status === 502 && !JSON.stringify(j).includes('FAKE_KEY'), JSON.stringify(j));
+
+// 7. Model, thinking, and the two cost caps
+let calls = 0;
+globalThis.fetch = async (url, init) => {
+  calls++;
+  sent = { url, body: JSON.parse(init.body) };
+  return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }), { status: 200 });
+};
+const store = new Map();
+const bucket = {
+  get: async (k) => (store.has(k) ? { text: async () => store.get(k) } : null),
+  put: async (k, v) => { store.set(k, v); },
+};
+const capped = (extra) => {
+  const e = { GEMINI_API_KEY: 'FAKE_KEY', CLIPS: bucket, CHAT_MAX_DAILY_CALLS: '2', ...extra };
+  return () => worker.fetch(new Request('https://proxy/', {
+    method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages: [{ role: 'user', text: 'hi' }] }),
+  }), e);
+};
+
+await post({ messages: [{ role: 'user', text: 'hi' }] });
+check('default model is gemini-4-hydrogen', sent.url.includes('/models/gemini-4-hydrogen:generateContent'), sent.url);
+check('thinking set to low', sent.body.generationConfig.thinkingConfig?.thinkingLevel === 'low');
+await capped({ CHAT_MODEL: 'some-other-model' })();
+check('CHAT_MODEL overrides the model', sent.url.includes('/models/some-other-model:'), sent.url);
+
+store.clear(); calls = 0;
+const send = capped();
+const statuses = [];
+for (let i = 0; i < 4; i++) statuses.push((await send()).status);
+check('daily cap: 2 allowed, then 429', statuses.join() === '200,200,429,429', statuses.join());
+check('daily cap: model not called past the cap', calls === 2, String(calls));
+check('daily cap: counter stored under tx/', [...store.keys()].every((k) => k.startsWith('tx/usage/chat/')));
+
+store.clear(); calls = 0;
+r = await capped({ CHAT_CALLS: { limit: async () => ({ success: false }) } })();
+check('rate limited -> 429 without a model call', r.status === 429 && calls === 0);
+
+store.clear(); calls = 0;
+await capped({ CHAT_MAX_DAILY_CALLS: '0' })();
+check('cap of 0 means no cap and no counting', calls === 1 && store.size === 0);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
