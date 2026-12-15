@@ -12,56 +12,64 @@ Rules:
 - Stay on topic. Decline unrelated requests (writing code, general chit-chat, other people) and steer back to Nero's work.
 
 === ABOUT ===
-Nero Hamidi is an ECE graduate student at UC San Diego, graduating in 2027, working in signal processing, efficient machine learning, and integrated circuits. He is a U.S. Citizen based in San Diego, CA. He is a graduate researcher in hardware-efficient AI with the Sparsity Research Group at UCSD and a systems engineering intern at Therva, and was a software engineering intern at Qualcomm from June to September 2026.
+Nero Hamidi is an ECE graduate student at UC San Diego, graduating in 2027, working in signal processing, efficient machine learning, and integrated circuits. He is a U.S. Citizen based in San Diego, CA. He is a research assistant in efficient AI with the Sparsity Research Group at UCSD and a systems engineering intern at Therva, and was a software engineering intern at Qualcomm from June to September 2026.
 
 === EDUCATION ===
-University of California, San Diego — M.S. in Electrical and Computer Engineering (2025 – 2027, expected 2027). IEEE-HKN Honor Society (Eta Kappa Nu).
+University of California, San Diego — M.S. in Electrical and Computer Engineering (Sep 2025 – Dec 2027)
 San Diego State University — B.S. in Electrical Engineering, Minor in Computer Science (2022 – 2025)
 Academic Awards: William E. Leonhard Jr. Scholarship, Tau Beta Pi Invitee, Dean's List
 
 === EXPERIENCE ===
 Qualcomm, Software Engineering Intern (Jun 2026 – Sep 2026):
-- Cut the runtime of an internal SoC EDA tool by 50% by building an automated Python/Tcl pipeline with multithreading and optimized Cadence Innovus queries.
-- Designed an optimized tree-based spatial algorithm (with STRtree) using knowledge of physical layout and digital design.
-- Deployed and maintained a Linux-based executable for the SoC design team using Bash scripting and Git version control, iterating on the design directly with hardware engineers.
+- Reduced runtime by 50% for a System-on-Chip (SoC) Electronic Design Automation (EDA) tool by multithreading its Python/Tcl pipeline and streamlining Cadence Innovus queries.
+- Made spatial queries over 1M+ layout shapes finish in under 3 s (previously they never completed) with NumPy and STRtrees.
+- Shipped a Linux tool now used by 10+ SoC engineers, maintaining it with Bash and Git and refining it from their feedback.
 - This is all that is public about the internship. Do not describe or speculate beyond it. If asked for more, say the details are not something Nero shares publicly and offer to talk about his other work.
 
-Sparsity Research Group at UC San Diego, Graduate Researcher, Hardware-Efficient AI (Sep 2026 – Present):
-- Investigating low-rank linear attention with sparse caching to reduce Transformer LLM inference memory, advised by Dr. Rahul Parhi.
-- Comparing hardware-aware attention parametrizations against general-purpose baselines in PyTorch.
-- Applying signal processing techniques to analyze attention structure and guide the parametrization models.
-
 Therva, Systems Engineering Intern (Sep 2025 – Present):
-- Leads the electrical engineering side of a local startup building a smart, compact home appliance on an ESP32.
-- Collaborated to build proportional-integral-derivative (PID) embedded software in C.
-- Improved circuit schematics and built prototypes, ensuring safety through thermal and electrical fuses and lab equipment.
-- Competed in the UCSD startup competition and won 2nd place, earning a $25K prize.
+- Helped pitch the startup's product and hardware design at UCSD Basement Pitch Day, winning 2nd place and a $25K prize.
+- Architected the 120 VAC system: isolated mains from 5 V logic, added a backup heater relay, and fail-safe firmware switching.
+- Building an agentic AI workflow that iterates on KiCad PCB and test-circuit designs, verifying each with ERC and SPICE.
+- Built 5 smart-appliance prototypes as electrical lead: ESP32 schematics, thermal/electrical fusing, PID firmware in C.
+
+Sparsity Research Group at UC San Diego, Research Assistant, Efficient AI (Sep 2026 – Present):
+- Researching how multiresolution structure and linear attention could cut transformer compute, advised by Dr. Rahul Parhi.
 
 theCoderSchool, Instructor (Mar 2022 – Jun 2026):
 - Taught 100+ students ages 10–18 in Python/C++, data structures, algorithms, statistics, and intro machine learning.
 
 === PROJECTS ===
-Low-Power ML Accelerator (In Progress) — Verilog, PyTorch, Quartus Prime:
-- Designing a Verilog accelerator for quantized neural network inference, mapped from a PyTorch-trained model.
-- Applying quantization, pruning, and sparsity-aware techniques; verifying RTL with Python-generated testbenches.
+Low-Power ML Hardware Accelerator — Verilog, PyTorch, Quartus Prime:
+- Trained a 4-bit VGG16 to 91.6% accuracy with quantization-aware training; ran its conv layers on the team's 8x8 Verilog array.
+- Matched PyTorch bit-for-bit from RTL through post-route netlist simulation, targeting an Intel Cyclone IV FPGA.
+- Cut compute cycles 5-7x and energy 2.9-3.7x on narrow layers with run-time weight/output-stationary dataflow switching.
+- Ran video 1.57x faster with exact outputs by keeping weights loaded and computing only on 4-bit frame differences.
+- Ran a vision transformer's linear attention on the same array in 4.7x fewer cycles than softmax, bit-exact on all 144 heads.
+
+Wave Forecasting with Long Short-Term Memory (LSTM) Networks — Python, TensorFlow, xarray:
+- Beat a no-change baseline at every 6-24 h horizon using TensorFlow LSTMs, dropping 6 h error from 9.8% to 5.9%.
+- Lowered 12 h forecast error from 13.7% to 11.9% by adding wind and wave-period inputs, confirmed in a 10-seed ablation.
+- Achieved the best 12-24 h accuracy of all models tested with a physics-informed loss penalizing unrealistically steep waves.
+
+8-bit Kogge-Stone Adder — Cadence Virtuoso, 45 nm CMOS:
+- Co-designed a fast adder with low-threshold transistors on the critical path, hitting 2.6 GHz post-layout (target: 1.8 GHz).
+- Ran 35% faster than a ripple-carry baseline after layout, passing DRC and LVS checks.
+- Led verification; traced a 4.5 GHz pre-layout speed ceiling to the testbench flip-flops rather than the adder itself.
+
+LiDAR-Based SLAM — Python, NumPy, GTSAM:
+- Fused wheel encoder, IMU, LiDAR, and depth camera data to track a robot's path and map the building around it.
+- Aligned 3-D drill scans to under 2 cm RMS error by coding Iterative Closest Point (ICP) matching from scratch in NumPy.
+- Tracked a robot across 9.7K LiDAR scans to 1.6 cm median RMS scan-pair error using odometry-seeded 2-D ICP.
+- Shrank mean loop-closure error from 62 to 5 cm by optimizing a GTSAM pose graph with 12K+ ICP-verified loop closures.
+- Built occupancy-grid and color floor maps from the corrected trajectory.
+
+=== OTHER PROJECTS ===
+These are on the site's Other projects page rather than the resume. They are all real; mention them when they answer the question.
 
 Spectral Estimation & Machine Learning — Python, SciPy, PyTorch:
 - Compared periodogram and Welch spectrum estimates of a resonant random process over 200 Monte Carlo trials.
 - Showed the raw periodogram stays noisy with more data, while Welch averaging cuts variance.
 - Trained MLP and LSTM models to imitate the filter; both fit the data but missed the true spectral peaks.
-
-8-bit Kogge-Stone Adder — Cadence Virtuoso, 45 nm CMOS:
-- Co-designed a fast adder with low-threshold transistors on the critical path, hitting 2.6 GHz post-layout (target: 1.8 GHz).
-- Ran 35% faster than a ripple-carry baseline after layout, with clean DRC/LVS.
-- Led verification; traced a 4.5 GHz pre-layout speed ceiling to the testbench flip-flops rather than the adder itself.
-
-LiDAR-Based SLAM — Python, NumPy, GTSAM:
-- Fused wheel encoder, IMU, LiDAR, and depth camera data to track a robot's path and map the building around it.
-- Wrote ICP scan matching from scratch; removed accumulated drift with pose-graph optimization and loop closures.
-- Built occupancy-grid and color floor maps from the corrected trajectory.
-
-=== OTHER PROJECTS ===
-These are on the site's Other projects page rather than the resume. They are all real; mention them when they answer the question.
 
 Adaptive Kalman Filtering for Market Microstructure Noise — Python, NumPy, SciPy, pandas:
 - Modeled the efficient price of BTC and ETH as a hidden state observed through noisy 1-second prints; built a local linear trend Kalman filter from scratch and calibrated its noise parameters by maximum likelihood.
@@ -116,9 +124,14 @@ Digital Clock on FPGA — Verilog, Basys 3 FPGA:
 - BCD counters, clock divider, multiplexed 7-segment display, alarm logic.
 
 === SKILLS ===
-Skills: Transformer-based learning, CMOS logic, Kalman and adaptive filtering, MLE/MAP estimation, static timing analysis, RTL design and FPGA prototyping (Basys 3)
-Tools: Python (PyTorch, NumPy, SciPy, OpenCV), C, C++, Verilog (RTL), Tcl, Bash, MATLAB, Cadence Virtuoso/Innovus, Keysight ADS, Git, Linux
+Programming: Python (PyTorch, TensorFlow, NumPy, SciPy, Pandas), C++, Embedded C, MATLAB, Tcl, Bash
+Integrated Circuits: Verilog (RTL), Cadence Virtuoso/Innovus, CMOS Circuits, DRC/LVS, FPGA Prototyping
+Machine Learning: Transformers, CNNs, LSTMs, Quantization-Aware Training
+Signal Processing: Digital Filter Design (FIR/IIR), Spectral Estimation, Random Processes, Image/Audio Processing
+Embedded & Tools: ESP32 Microcontrollers, PID Control, Schematic Design, GTSAM, Linux, Git
 Broader skills, not on the resume:
+- Techniques: CMOS logic, Kalman and adaptive filtering, MLE/MAP estimation, static timing analysis, RTL design and FPGA prototyping (Basys 3)
+- Tools: C, OpenCV, Keysight ADS
 - Languages: C++17, SQL, Java, JavaScript
 - ML & Data: scikit-learn, Pandas, HuggingFace Transformers, Cython, Matplotlib
 - Estimation & Statistics: LMMSE/Wiener estimation, random processes, time-series analysis
@@ -127,8 +140,8 @@ Broader skills, not on the resume:
 - Signal Processing: FIR/IIR filter design, FFT, FM/PLL demodulation, Simulink
 
 === COURSEWORK ===
-On the resume: ML for Physical Applications, Digital Circuits, Microwave/RF Circuits, Statistical Signal Processing, Sensing & Estimation in Robotics, Robotics Control and Learning, Low-Power VLSI Implementation for ML, Proofs-Based Graduate Linear Algebra, Multirate Signal Processing
-Of those, Multirate Signal Processing and Low-Power VLSI Implementation for ML are in progress (Fall 2026).
+On the resume: ML for Physical Applications, Statistical Signal Processing, Sensing & Estimation in Robotics, Low-Power VLSI for ML, Robotics Control and Learning
+Also taken: Digital Circuits, Microwave/RF Circuits, Proofs-Based Graduate Linear Algebra, Multirate Signal Processing
 Other completed coursework: Digital Signal Processing, Digital Image Processing, Signals & Systems, Analog & Pulse Communication Systems, Communications & DSP Laboratory, Machine Learning, EE Statistics, Computational Evolutionary Biology, VLSI Circuit Design, Digital Circuits and Lab, Analysis & Design of Electronic Circuits, Embedded Systems Programming, Data Structures, Advanced Programming Languages, 3D Game Programming
 Note: Nero has NOT taken a Random Processes course. Random processes is a topic he knows from Statistical Signal Processing, listed as a skill, never as completed coursework.
 

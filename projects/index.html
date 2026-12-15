@@ -22,34 +22,31 @@
     <p><a href="mailto:nero.hamidi@gmail.com">Email me</a> if you want to hear more about any of them.</p>
 
     <article>
-      <h2>Low-Power ML Accelerator (in progress)</h2>
+      <h2>Low-Power ML Hardware Accelerator</h2>
       <p class="muted">Verilog · PyTorch · Quartus Prime</p>
-      <p>A Verilog accelerator for quantized neural network inference, mapped from a model trained in PyTorch.</p>
+      <p>A 4-bit VGG16, trained to 91.6% accuracy with quantization-aware training, running its convolutions on our team's 8×8 Verilog array and matching PyTorch bit for bit.</p>
       <details>
         <summary>Details</summary>
         <ul>
-          <li>Applying quantization, pruning, and sparsity-aware techniques to the model.</li>
-          <li>Verifying the RTL with testbenches generated in Python.</li>
+          <li>Bit-exact against PyTorch from RTL through post-route netlist simulation, targeting an Intel Cyclone IV FPGA.</li>
+          <li>Switching between weight- and output-stationary dataflow at run time cut compute cycles 5–7× and energy 2.9–3.7× on narrow layers.</li>
+          <li>Video ran 1.57× faster with exact outputs by keeping weights loaded and computing only on 4-bit frame differences.</li>
+          <li>A vision transformer's linear attention ran on the same array in 4.7× fewer cycles than softmax, bit-exact on all 144 heads.</li>
         </ul>
       </details>
     </article>
 
     <article>
-      <h2>Spectral Estimation and Machine Learning</h2>
-      <p class="muted">Python · SciPy · PyTorch</p>
-      <p>Classical spectrum estimates against neural networks, on a resonant random process.</p>
+      <h2>Wave Forecasting with LSTM Networks</h2>
+      <p class="muted">Python · TensorFlow · xarray</p>
+      <p>LSTM forecasts of ocean wave height 6 to 24 hours ahead, beating a no-change baseline at every horizon.</p>
       <details>
         <summary>Details</summary>
         <ul>
-          <li>Compared periodogram and Welch estimates over 200 Monte Carlo trials: the raw periodogram stays noisy however much data it gets, while Welch averaging cuts the variance.</li>
-          <li>Trained MLP and LSTM models to imitate the filter. Both fit the data but missed the true spectral peaks.</li>
+          <li>6-hour error fell from 9.8% to 5.9% against the no-change baseline.</li>
+          <li>Adding wind and wave-period inputs lowered 12-hour error from 13.7% to 11.9%, confirmed in a 10-seed ablation.</li>
+          <li>A physics-informed loss that penalizes unrealistically steep waves gave the best 12–24 hour accuracy of every model tested.</li>
         </ul>
-        <p class="thumbs">
-          <a href="../assets/images/projects/spectral_periodogram_variance.png"><img src="../assets/images/projects/spectral_periodogram_variance.png" alt="Periodogram variance against data length, over 200 trials" loading="lazy"></a>
-          <a href="../assets/images/projects/spectral_welch_variance.png"><img src="../assets/images/projects/spectral_welch_variance.png" alt="Welch estimate variance against the raw periodogram's" loading="lazy"></a>
-          <a href="../assets/images/projects/spectral_ml_psd.png"><img src="../assets/images/projects/spectral_ml_psd.png" alt="Mean spectrum of the MLP and LSTM outputs against the true spectrum" loading="lazy"></a>
-          <a href="../assets/images/projects/spectral_ml_impulse_response.png"><img src="../assets/images/projects/spectral_ml_impulse_response.png" alt="Impulse response recovered from the MLP and LSTM outputs against the true one" loading="lazy"></a>
-        </p>
       </details>
     </article>
 
@@ -60,7 +57,7 @@
       <details>
         <summary>Details</summary>
         <ul>
-          <li>Low-threshold transistors on the critical path. 35% faster than a ripple-carry baseline after layout, with clean DRC and LVS.</li>
+          <li>Low-threshold transistors on the critical path. 35% faster than a ripple-carry baseline after layout, passing design-rule and layout-vs-schematic (DRC/LVS) checks.</li>
           <li>Led verification, and traced a 4.5 GHz pre-layout speed ceiling to the testbench flip-flops rather than the adder itself.</li>
         </ul>
         <p class="thumbs">
@@ -79,7 +76,9 @@
       <details>
         <summary>Details</summary>
         <ul>
-          <li>ICP scan matching written from scratch, with accumulated drift removed by pose-graph optimization and loop closures.</li>
+          <li>Iterative Closest Point (ICP) matching written from scratch in NumPy aligned 3-D drill scans to under 2 cm RMS error.</li>
+          <li>Odometry-seeded 2-D ICP tracked the robot across 9.7K LiDAR scans to 1.6 cm median RMS scan-pair error.</li>
+          <li>A GTSAM pose graph with 12K+ ICP-verified loop closures shrank mean loop-closure error from 62 cm to 5 cm.</li>
           <li>Occupancy-grid and color floor maps built from the corrected trajectory.</li>
         </ul>
         <p class="thumbs">
