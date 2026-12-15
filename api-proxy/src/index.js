@@ -18,7 +18,7 @@ const MODEL = 'gemini-4-hydrogen';
 // the model. CHAT_CALLS (wrangler.toml) slows one address down; this daily budget,
 // counted in R2 across everyone, is the ceiling a stranger rotating addresses
 // still hits. Overridable with CHAT_MAX_DAILY_CALLS; 0 turns it off.
-const MAX_DAILY_CALLS = 300;
+const MAX_DAILY_CALLS = 100;
 
 // Keep a stranger from turning this proxy into a free general-purpose Gemini relay.
 const MAX_TURNS = 24;
