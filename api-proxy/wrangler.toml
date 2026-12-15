@@ -91,7 +91,7 @@ TRANSCRIBE_MODEL = "gemini-3.7-flash"
 # One call is the system prompt plus the conversation (at most ~10k input tokens)
 # and up to 1,024 output tokens including thinking. 0 lifts the daily cap.
 CHAT_MODEL = "gemini-4-hydrogen"
-CHAT_MAX_DAILY_CALLS = "300"
+CHAT_MAX_DAILY_CALLS = "100"
 # Where a share card sends the visitor, appended to whichever allowlisted origin
 # asked for the card. Never taken from the request body: that would make /s/<id>
 # an open redirect wearing a title its sender chose.
