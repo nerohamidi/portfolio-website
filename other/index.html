@@ -22,6 +22,25 @@
     <p>More projects and coursework, beyond the ones on the <a href="../projects/">projects page</a>.</p>
 
     <article>
+      <h2>Spectral Estimation and Machine Learning</h2>
+      <p class="muted">Python · SciPy · PyTorch</p>
+      <p>Classical spectrum estimates against neural networks, on a resonant random process.</p>
+      <details>
+        <summary>Details</summary>
+        <ul>
+          <li>Compared periodogram and Welch estimates over 200 Monte Carlo trials: the raw periodogram stays noisy however much data it gets, while Welch averaging cuts the variance.</li>
+          <li>Trained MLP and LSTM models to imitate the filter. Both fit the data but missed the true spectral peaks.</li>
+        </ul>
+        <p class="thumbs">
+          <a href="../assets/images/projects/spectral_periodogram_variance.png"><img src="../assets/images/projects/spectral_periodogram_variance.png" alt="Periodogram variance against data length, over 200 trials" loading="lazy"></a>
+          <a href="../assets/images/projects/spectral_welch_variance.png"><img src="../assets/images/projects/spectral_welch_variance.png" alt="Welch estimate variance against the raw periodogram's" loading="lazy"></a>
+          <a href="../assets/images/projects/spectral_ml_psd.png"><img src="../assets/images/projects/spectral_ml_psd.png" alt="Mean spectrum of the MLP and LSTM outputs against the true spectrum" loading="lazy"></a>
+          <a href="../assets/images/projects/spectral_ml_impulse_response.png"><img src="../assets/images/projects/spectral_ml_impulse_response.png" alt="Impulse response recovered from the MLP and LSTM outputs against the true one" loading="lazy"></a>
+        </p>
+      </details>
+    </article>
+
+    <article>
       <h2>Adaptive Kalman Filtering for Market Microstructure Noise</h2>
       <p class="muted">Python · NumPy · SciPy · pandas · estimation theory</p>
       <p>A Kalman filter that tracks the true price of Bitcoin and Ethereum through second-by-second noise, then tests whether the estimate is tradable.</p>
@@ -194,14 +213,14 @@
       </details>
     </article>
 
-    <h2>Other coursework</h2>
+    <h2 id="coursework">Other coursework</h2>
     <dl>
       <dt>Signal processing</dt>
-      <dd>Digital Signal Processing · Digital Image Processing · Signals &amp; Systems · Analog &amp; Pulse Communication Systems and Lab</dd>
+      <dd>Multirate Signal Processing · Digital Signal Processing · Digital Image Processing · Signals &amp; Systems · Analog &amp; Pulse Communication Systems and Lab</dd>
       <dt>Machine learning</dt>
-      <dd>Machine Learning · EE Statistics · Computational Evolutionary Biology</dd>
+      <dd>Machine Learning · EE Statistics · Proofs-Based Graduate Linear Algebra · Computational Evolutionary Biology</dd>
       <dt>Hardware</dt>
-      <dd>VLSI Circuit Design · Digital Circuits and Lab · Analysis &amp; Design of Electronic Circuits · Embedded Systems Programming</dd>
+      <dd>VLSI Circuit Design · Digital Circuits and Lab · Microwave/RF Circuits · Analysis &amp; Design of Electronic Circuits · Embedded Systems Programming</dd>
       <dt>Software</dt>
       <dd>Data Structures · Advanced Programming Languages · 3D Game Programming</dd>
     </dl>
