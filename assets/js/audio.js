@@ -29,13 +29,18 @@
   var FILTER_CODE = { lowpass: 'lp', highpass: 'hp', bandpass: 'bp', 'notch-wide': 'bs', 'notch-narrow': 'nt' };
   var FILTER_FROM_CODE = { lp: 'lowpass', hp: 'highpass', bp: 'bandpass', bs: 'notch-wide', nt: 'notch-narrow' };
   var BAND_TYPES = { bandpass: true, 'notch-wide': true, 'notch-narrow': true };
-  var ARRIVAL_Q = { bandpass: 2, 'notch-wide': 0.5, 'notch-narrow': 10 };
+  // A low or high pass starts with no resonance at all: Q = 1/√2, the
+  // Butterworth response, which in the dB a Web Audio biquad reads is −3.0.
+  var ARRIVAL_Q = { lowpass: -3, highpass: -3, bandpass: 2, 'notch-wide': 0.5, 'notch-narrow': 10 };
+  var RES_DB_MIN = -3;
+  var RES_DB_MAX = 20;
 
   var F_MIN = 20;
   var F_MAX = 20000;
   var ECHO_MAX_SEC = 1.6;
   var REVERB_MAX_PRE = 0.25;
   var CANVAS_HEIGHT = 220;
+  var SPECTRUM_DB_TOP = 18;     // the filter curve's scale: +18 dB at the top, 60 dB tall
 
   // Transcription: windows of about twelve seconds, cut on a quiet moment, sent
   // as 16 kHz mono WAV of the centre band, and kept half a minute ahead of the
@@ -102,13 +107,13 @@
   }
 
   function sliderToQ(type, pos) {
-    if (!BAND_TYPES[type]) return Math.round((0.1 + (pos / 1000) * 19.9) * 10) / 10;
+    if (!BAND_TYPES[type]) return Math.round((RES_DB_MIN + (pos / 1000) * (RES_DB_MAX - RES_DB_MIN)) * 10) / 10;
     var q = 0.2 * Math.pow(100, pos / 1000);
     return q < 1 ? Math.round(q * 100) / 100 : Math.round(q * 10) / 10;
   }
 
   function qToSlider(type, q) {
-    if (!BAND_TYPES[type]) return clamp(Math.round(((q - 0.1) / 19.9) * 1000), 0, 1000);
+    if (!BAND_TYPES[type]) return clamp(Math.round(((q - RES_DB_MIN) / (RES_DB_MAX - RES_DB_MIN)) * 1000), 0, 1000);
     return clamp(Math.round(1000 * Math.log(q / 0.2) / Math.log(100)), 0, 1000);
   }
 
@@ -142,6 +147,11 @@
       analyser: ctx.createAnalyser()
     };
     nodes.analyser.fftSize = 2048;
+    // The same 60 dB the filter curve spans over the same height, so a dip of
+    // so many dB in the curve takes the bars under it down by as much.
+    // (Web Audio's default is 70 dB, -100 to -30.)
+    nodes.analyser.minDecibels = -90;
+    nodes.analyser.maxDecibels = -30;
     nodes.analyser.connect(ctx.destination);
     applyVolume();
     applyFilter();
@@ -861,7 +871,7 @@
     curveHz.sort();
     nodes.filter.getFrequencyResponse(curveHz, curveMag, curvePhase);
 
-    var dbTop = 18, dbBottom = -42;
+    var dbTop = SPECTRUM_DB_TOP, dbBottom = SPECTRUM_DB_TOP - 60;
     function yOf(mag) {
       var db = mag > 0 ? 20 * Math.log10(mag) : dbBottom;
       return base - span * clamp((db - dbBottom) / (dbTop - dbBottom), 0, 1);
