@@ -120,7 +120,7 @@ function reply(json, status = 200, headers = {}) {
   return new Response(JSON.stringify(json), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 }
 
-async function boot({ hash = '', handlers = [], userAgent } = {}) {
+async function boot({ hash = '', handlers = [], userAgent, liveStream } = {}) {
   const dom = new JSDOM(html, { url: PAGE + hash, runScripts: 'outside-only', pretendToBeVisual: false });
   const win = dom.window;
   // IOS is read from the user agent when the script boots, so set it first.
@@ -135,7 +135,19 @@ async function boot({ hash = '', handlers = [], userAgent } = {}) {
   win.matchMedia = () => ({ matches: false, addEventListener() {} });
   win.requestAnimationFrame = () => 0;
   win.setInterval = () => 0;
-  win.AudioContext = function () { return fakeContext(win); };
+  win.AudioContext = function () {
+    const c = fakeContext(win);
+    if (liveStream) c.createMediaStreamDestination = () => ({ ...node(), stream: liveStream });
+    return c;
+  };
+  if (liveStream) {
+    // The element that carries the graph on iOS, with the state a test reads.
+    const live = win.document.getElementById('live-audio');
+    const lv = win.__live = { paused: true, src: null };
+    Object.defineProperty(live, 'srcObject', { configurable: true, get: () => lv.src, set: (v) => { lv.src = v; } });
+    live.play = () => { lv.paused = false; return Promise.resolve(); };
+    live.pause = () => { lv.paused = true; };
+  }
   win.OfflineAudioContext = fakeOffline();
   win.URL.createObjectURL = () => 'blob:fake';
   win.URL.revokeObjectURL = () => {};
@@ -672,6 +684,29 @@ console.log('\nBackground play: the choices, and what each does when the screen 
   check('a change drops back to the plain file until a new copy is made', state().bgSrc === 'raw' && /Preparing/.test($('bg-status').textContent));
   check('the choice is remembered', win.localStorage.getItem('aud-bg') === 'fx');
   $('stop').click();
+}
+
+console.log('\niOS: while the page is open, the graph plays through a media element');
+{
+  const stream = { id: 'graph' };
+  const { $, win, app, state } = await boot({ hash: '#v=3&t=d', userAgent: IPHONE, handlers: clipHandlers(), liveStream: stream });
+  const lv = win.__live;
+  await settle();
+  const bg = instrumentBg(win);
+  setHidden(win, false);
+  check('the element holds the graph\'s stream', state().live && lv.src === stream);
+  check('and is quiet before play', lv.paused);
+  app.togglePlay(); bg.settlePlay(); await settle();
+  check('play starts it, so iOS shows a player', state().playing && !lv.paused);
+  app.togglePlay(); await settle();
+  check('pause pauses it', !state().playing && lv.paused);
+  app.togglePlay(); bg.settlePlay(); await settle();
+  setHidden(win, true); await settle();
+  check('locked, the file element takes over and the live one stops', state().bgActive && lv.paused && !bg.muted);
+  setHidden(win, false); await settle();
+  check('unlocked, the live one plays again', !state().bgActive && state().playing && !lv.paused);
+  $('stop').click(); await settle();
+  check('stop stops it', lv.paused);
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

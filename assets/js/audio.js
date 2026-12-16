@@ -73,7 +73,7 @@
     danger: $('danger'), delBtn: $('del-btn'), delPass: $('del-pass'), delNote: $('del-note'),
     key: $('key'),
     shared: $('shared'), sharedTitle: $('shared-title'), sharedDetail: $('shared-detail'), sharedNote: $('shared-note'),
-    bg: $('bg-audio'),
+    bg: $('bg-audio'), live: $('live-audio'),
     bgOpts: $('bg-opts'), bgRaw: $('bg-raw'), bgFx: $('bg-fx'), bgStatus: $('bg-status')
   };
 
@@ -155,13 +155,54 @@
     nodes.analyser.minDecibels = -90;
     nodes.analyser.maxDecibels = -30;
     nodes.limiter.connect(nodes.analyser);
-    nodes.analyser.connect(ctx.destination);
+    routeOutput();
     applyVolume();
     applyFilter();
     applyEcho();
     applyReverb();
     wire();
     return ctx;
+  }
+
+  // Where the graph comes out. Elsewhere that is the speakers. On iOS Web Audio
+  // is not media: it has no lock-screen or Control Center player and plays on
+  // the ringer's channel. So there the graph is fed into a media stream that an
+  // <audio> element plays, and iOS sees a page playing media like any podcast.
+  // Should the element refuse to play, the graph goes straight out instead.
+  var live = null;        // { dest } while the element carries the graph
+
+  function routeOutput() {
+    if (IOS && ctx.createMediaStreamDestination && 'srcObject' in el.live) {
+      try {
+        var dest = ctx.createMediaStreamDestination();
+        nodes.analyser.connect(dest);
+        el.live.srcObject = dest.stream;
+        live = { dest: dest };
+        return;
+      } catch (e) {}
+    }
+    nodes.analyser.connect(ctx.destination);
+  }
+
+  function liveFallback() {
+    if (!live) return;
+    try { nodes.analyser.disconnect(live.dest); } catch (e) {}
+    nodes.analyser.connect(ctx.destination);
+    el.live.pause();
+    el.live.srcObject = null;
+    live = null;
+  }
+
+  // The element plays while the graph does, and not while the file element has
+  // the track.
+  function syncLive() {
+    if (!live) return;
+    if (playing && !bgActive) {
+      var p = el.live.play();
+      if (p && p.catch) p.catch(function (err) { if (err && err.name === 'NotAllowedError') liveFallback(); });
+    } else {
+      el.live.pause();
+    }
   }
 
   // A safety limiter in front of the output. A resonant filter can add 20 dB
@@ -635,6 +676,7 @@
 
   function setPlaying(on) {
     playing = on;
+    syncLive();
     el.play.textContent = on ? 'Pause' : 'Play';
     if (navigator.mediaSession) navigator.mediaSession.playbackState = on ? 'playing' : 'paused';
   }
@@ -900,6 +942,7 @@
     bgActive = false;
     el.bg.muted = true;
     el.bg.pause();
+    syncLive();
   }
 
   // iOS resolves a queued play() on its own schedule, and can start the element
@@ -1790,7 +1833,7 @@
     encodeState: encodeState, decodeState: decodeState, applyState: applyState,
     addTracks: addTracks, removeAt: removeAt, moveAt: moveAt, playIndex: playIndex, newEntry: newEntry,
     txPump: txPump, txFollow: txFollow, seek: seek, togglePlay: togglePlay,
-    state: function () { return { queue: queue, current: current, playing: playing, position: position(), tx: tx, shareId: shareId, bgSrc: bgSrc, bgActive: bgActive }; },
+    state: function () { return { queue: queue, current: current, playing: playing, position: position(), tx: tx, shareId: shareId, bgSrc: bgSrc, bgActive: bgActive, live: !!live }; },
     endTrack: function () { if (source && source.onended) source.onended(); }
   };
 })();
