@@ -8,7 +8,11 @@
   // number a thousand times faster, so it can be heard.
   var TONE_SCALE = 1000;
   var OPS = ['+', '−', '∗'];      // add, subtract, convolve
-  var DASHES = [[], [6, 4], [2, 3]];        // how W1, W2 and W3 are told apart when overlaid
+  // Every slider value is a whole number of hundredths of a hertz, so lines are
+  // matched on that, and every tone a whole multiple of 10 Hz, so a tenth of a
+  // second holds a whole number of cycles of each.
+  var LINE_KEY = 100;
+  var TONE_LOOP_SEC = 0.1;
   var TIME_ROW = 110;                       // canvas pixels for a wave drawn in time
   var FREQ_ROW = 200;                       // and for one drawn in frequency
 
@@ -68,20 +72,25 @@
 
   // --- the maths ---------------------------------------------------------------
 
-  // One sample of a unit wave at a given angle.
+  // One sample of a unit wave at a given angle. Every shape but the cosine
+  // starts at zero and rises, as a sine does, which is also how Web Audio's
+  // oscillators draw them; harmonics() below is the series of exactly these.
   function shape(type, angle) {
     var p = ((angle % TAU) + TAU) % TAU;
     switch (type) {
       case 'cos': return Math.cos(angle);
       case 'square': return p < Math.PI ? 1 : -1;
-      case 'sawtooth': return p / Math.PI - 1;
-      case 'triangle': return p < Math.PI ? 2 * p / Math.PI - 1 : 3 - 2 * p / Math.PI;
+      case 'sawtooth': return p < Math.PI ? p / Math.PI : p / Math.PI - 2;
+      case 'triangle':
+        if (p < Math.PI / 2) return 2 * p / Math.PI;
+        if (p < 3 * Math.PI / 2) return 2 - 2 * p / Math.PI;
+        return 2 * p / Math.PI - 4;
       default: return Math.sin(angle);
     }
   }
 
-  // The Fourier series of each shape: which multiples of the fundamental it
-  // holds, how strong, and at what phase. Only the first `count` are returned.
+  // The Fourier series of each shape, as cosines: the wave is the sum of
+  // mag·cos(n·angle + phase). Only harmonics up to the `count`th are returned.
   function harmonics(type, amp, count) {
     var out = [];
     var n, sign;
@@ -111,9 +120,9 @@
   }
 
   function wrapPhase(phase) {
-    while (phase > Math.PI) phase -= TAU;
-    while (phase < -Math.PI) phase += TAU;
-    return phase;
+    // A modulo, not a loop: a moving wave's phase grows without bound.
+    var p = ((phase + Math.PI) % TAU + TAU) % TAU - Math.PI;
+    return p === -Math.PI ? Math.PI : p;
   }
 
   function phaseLabel(phase) {
@@ -124,42 +133,85 @@
     return (quarters < 0 ? '−' : '') + names[Math.abs(quarters)];
   }
 
-  // Linear convolution of two arrays, trimmed to the length of the first and
-  // scaled back to the first one's peak, so the result stays in the same units
-  // as its inputs. Both inputs here are a screen or a period wide.
-  function convolve(a, b) {
-    var full = new Float32Array(a.length + b.length - 1);
-    var i, j;
-    for (i = 0; i < a.length; i++) {
-      for (j = 0; j < b.length; j++) full[i + j] += a[i] * b[j];
+  // A wave's spectrum as a list of lines { hz, mag, phase }, one per harmonic
+  // below maxHz: the wave is the sum of mag·cos(2π·hz·τ + phase). `delay`
+  // shifts the wave later in time, which turns each line's phase by −2π·hz·delay.
+  function spectrumOf(w, maxHz, delay) {
+    var f = freqOf(w);
+    return harmonics(w.type.value, ampOf(w), Math.floor(maxHz / f + 1e-9)).map(function (h) {
+      var hz = f * h.n;
+      return { hz: hz, mag: h.mag, phase: wrapPhase(h.phase - TAU * hz * (delay || 0)) };
+    });
+  }
+
+  function lineKey(hz) { return Math.round(hz * LINE_KEY); }
+
+  // a + sign·b: lines at the same frequency add as phasors, so a wave minus
+  // itself leaves nothing.
+  function addSpectra(a, b, sign) {
+    var byKey = {};
+    function put(line, s) {
+      var k = lineKey(line.hz);
+      var acc = byKey[k] || (byKey[k] = { hz: line.hz, re: 0, im: 0 });
+      acc.re += s * line.mag * Math.cos(line.phase);
+      acc.im += s * line.mag * Math.sin(line.phase);
     }
-    var start = Math.floor(b.length / 2);
-    var out = full.subarray(start, start + a.length);
-    var peakIn = 0, peakOut = 0;
-    for (i = 0; i < a.length; i++) peakIn = Math.max(peakIn, Math.abs(a[i]));
-    for (i = 0; i < out.length; i++) peakOut = Math.max(peakOut, Math.abs(out[i]));
-    if (peakOut > 0) for (i = 0; i < out.length; i++) out[i] *= peakIn / peakOut;
+    a.forEach(function (line) { put(line, 1); });
+    b.forEach(function (line) { put(line, sign); });
+    return Object.keys(byKey).map(function (k) { return byKey[k]; })
+      .filter(function (acc) { return Math.hypot(acc.re, acc.im) > 1e-9; })
+      .map(function (acc) { return { hz: acc.hz, mag: Math.hypot(acc.re, acc.im), phase: Math.atan2(acc.im, acc.re) }; })
+      .sort(function (x, y) { return x.hz - y.hz; });
+  }
+
+  // Periodic convolution, averaged over a common period T:
+  //   (a ∗ b)(t) = (1/T) ∫ a(τ) b(t − τ) dτ.
+  // It multiplies the Fourier coefficients, so only frequencies both waves hold
+  // survive. Two cosines A·cos(ωt + φ) and B·cos(ωt + θ) give (AB/2)·cos(ωt + φ + θ);
+  // two waves with no frequency in common convolve to zero.
+  function convolveSpectra(a, b) {
+    var byKey = {};
+    b.forEach(function (line) { byKey[lineKey(line.hz)] = line; });
+    var out = [];
+    a.forEach(function (line) {
+      var other = byKey[lineKey(line.hz)];
+      if (other) out.push({ hz: line.hz, mag: line.mag * other.mag / 2, phase: wrapPhase(line.phase + other.phase) });
+    });
     return out;
   }
 
-  // Runs W1 op W2 op W3 over sample arrays, skipping waves that are off. `make`
-  // returns the samples of one wave, or null if it is off.
-  function combineSamples(make) {
-    var result = null;
-    waves.forEach(function (w, i) {
-      var samples = make(w, i);
-      if (!samples) return;
-      if (!result) { result = samples; return; }
-      var op = ops[i - 1];
-      if (op === '∗') { result = convolve(result, samples); return; }
-      var out = new Float32Array(Math.max(result.length, samples.length));
-      var sign = op === '+' ? 1 : -1;
-      for (var k = 0; k < out.length; k++) {
-        out[k] = result[k % result.length] + sign * samples[k % samples.length];
-      }
-      result = out;
+  // The samples of a sum of lines at times τ0, τ0 + dτ, ...
+  function synthesize(lines, count, dt) {
+    var out = new Float32Array(count);
+    lines.forEach(function (line) {
+      var step = TAU * line.hz * dt;
+      for (var i = 0; i < count; i++) out[i] += line.mag * Math.cos(step * i + line.phase);
     });
-    return result;
+    return out;
+  }
+
+  // Runs W1 op W2 op W3, skipping waves that are off, and returns the result's
+  // spectrum and, if `samplesOf` is given, its samples. Sums are made from each
+  // wave's exact samples; once a convolution is involved the samples are rebuilt
+  // from the product spectrum, whose lines fall off fast enough not to ring.
+  function combine(maxHz, delay, samplesOf, synth) {
+    var acc = null;
+    waves.forEach(function (w, i) {
+      if (!isOn(w)) return;
+      var spec = spectrumOf(w, maxHz, delay);
+      var samples = samplesOf ? samplesOf(w) : null;
+      if (!acc) { acc = { spec: spec, samples: samples }; return; }
+      var op = ops[i - 1];
+      if (op === '∗') {
+        acc.spec = convolveSpectra(acc.spec, spec);
+        if (samplesOf) acc.samples = synth(acc.spec);
+        return;
+      }
+      var sign = op === '+' ? 1 : -1;
+      acc.spec = addSpectra(acc.spec, spec, sign);
+      if (samplesOf) for (var k = 0; k < samples.length; k++) acc.samples[k] += sign * samples[k];
+    });
+    return acc;
   }
 
   // --- drawing -------------------------------------------------------------------
@@ -182,20 +234,23 @@
     ctx.fillText(str, x, y);
   }
 
-  // The samples of one wave across the screen at time t, as pixels of deflection.
-  function timeSamples(w, width, rowHeight, t) {
+  // The screen spans ten seconds: 0.1 Hz fits one cycle on it, 1 Hz ten.
+  var SCREEN_SEC = 10;
+
+  // The samples of one wave across the screen, delayed by t so it moves.
+  function timeSamples(w, width, t) {
     var f = freqOf(w);
-    var cycles = f * 10;                       // 0.1 Hz fits one cycle on screen, 1 Hz ten
-    var scale = rowHeight * 0.2 * ampOf(w);
+    var amp = ampOf(w);
     var out = new Float32Array(width + 1);
     for (var x = 0; x <= width; x++) {
-      out[x] = scale * shape(w.type.value, TAU * cycles * x / width - TAU * f * t);
+      out[x] = amp * shape(w.type.value, TAU * f * (SCREEN_SEC * x / width - t));
     }
     return out;
   }
 
-  function drawTime(samples, top, rowHeight, width, dash, lineWidth) {
+  function drawTime(samples, top, rowHeight, width, lineWidth) {
     var mid = top + rowHeight / 2;
+    var scale = rowHeight * 0.2;
     ctx.strokeStyle = colours.line;
     ctx.lineWidth = 1;
     ctx.setLineDash([]);
@@ -206,14 +261,12 @@
 
     ctx.strokeStyle = colours.fg;
     ctx.lineWidth = lineWidth || 1.5;
-    ctx.setLineDash(dash || []);
     ctx.beginPath();
     for (var x = 0; x <= width; x++) {
-      var y = mid - samples[x];
+      var y = mid - scale * samples[x];
       if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
     ctx.stroke();
-    ctx.setLineDash([]);
   }
 
   // A frequency axis from -1 to 1 Hz, drawn at y, with its ticks.
@@ -240,24 +293,25 @@
   }
 
   // Magnitude spikes above one axis and phase stems on another, for a list of
-  // { n, mag, phase } harmonics of a fundamental at `f` Hz.
-  function drawSpectrum(items, f, sign, top, rowHeight, width, dash, showLabels) {
+  // { hz, mag, phase } lines. The spectrum is two-sided: a real cosine of
+  // amplitude A is a pair of lines of height A/2 at ±f, with opposite phases.
+  function drawSpectrum(items, top, rowHeight, width) {
     var magAxis = top + rowHeight * 0.5;
     var phaseAxis = top + rowHeight * 0.85;
-    var spikeScale = Math.min(60, rowHeight * 0.32);
+    var spikeScale = Math.min(80, rowHeight * 0.4);
     var stemScale = rowHeight * 0.1;
     var axis = drawAxis(magAxis, width, '|X(f)|');
     drawAxis(phaseAxis, width, '∠X(f)');
     text('±π', axis.margin - 4, phaseAxis - stemScale + 4, 'right');
 
-    ctx.setLineDash(dash || []);
     items.forEach(function (h, k) {
-      var hz = f * h.n;
+      var hz = h.hz;
       var right = axis.centre + hz * axis.pxPerHz;
       var left = axis.centre - hz * axis.pxPerHz;
-      if (right > width - axis.margin) return;
-      var height = Math.min(spikeScale * h.mag, rowHeight * 0.45);
-      var phase = wrapPhase(h.phase + (sign < 0 ? Math.PI : 0));
+      if (right > width - axis.margin + 0.5) return;
+      var mag = h.mag / 2;
+      var height = Math.min(spikeScale * mag, rowHeight * 0.45);
+      var phase = h.phase;
 
       ctx.strokeStyle = colours.fg;
       ctx.lineWidth = k === 0 ? 2 : 1.2;
@@ -277,14 +331,13 @@
         ctx.beginPath();
         ctx.arc(x, stem, 2.5, 0, TAU);
         ctx.fill();
-        if (showLabels && k < 3) {
-          text(h.mag.toFixed(2), x, magAxis - height - 5, 'center', colours.fg);
+        if (k < 3) {
+          text(mag.toFixed(2), x, magAxis - height - 5, 'center', colours.fg);
           text((side ? '-' : '') + hz.toFixed(2), x, magAxis + 14, 'center', colours.fg);
           text(phaseLabel(ph), x, ph >= 0 ? stem - 6 : stem + 14, 'center', colours.fg);
         }
       });
     });
-    ctx.setLineDash([]);
   }
 
   function draw() {
@@ -317,9 +370,9 @@
       text(w.name + (isOn(w) ? '' : ' (off)'), 8, top + 14, 'left', colours.fg);
       if (isOn(w)) {
         if (pressed(w.view)) {
-          drawSpectrum(harmonics(w.type.value, ampOf(w), 15), freqOf(w), 1, top, rowHeight, width, [], true);
+          drawSpectrum(spectrumOf(w, 1, 0), top, rowHeight, width);
         } else {
-          drawTime(timeSamples(w, width, rowHeight, t), top, rowHeight, width);
+          drawTime(timeSamples(w, width, t), top, rowHeight, width);
         }
       }
       top += rowHeight;
@@ -336,26 +389,17 @@
     text(names, 8, top + 14, 'left', colours.fg);
 
     if (pressed(combineView)) {
-      // Each wave's lines, overlaid, with a subtracted wave's phase turned by π.
-      // Convolution would multiply the spectra; it is drawn the same way here.
-      waves.forEach(function (w, i) {
-        if (!isOn(w)) return;
-        var sign = i && ops[i - 1] === '−' ? -1 : 1;
-        drawSpectrum(harmonics(w.type.value, ampOf(w), 15), freqOf(w), sign, top, rowHeight, width, DASHES[i], false);
-        text(w.name, 8, top + 30 + i * 14, 'left', colours.fg);
-        ctx.setLineDash(DASHES[i]);
-        ctx.strokeStyle = colours.fg;
-        ctx.beginPath();
-        ctx.moveTo(34, top + 26 + i * 14);
-        ctx.lineTo(70, top + 26 + i * 14);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      });
+      // The spectrum of the result itself: sums add lines as phasors, and a
+      // convolution multiplies them.
+      var combined = combine(1, 0);
+      if (combined) drawSpectrum(combined.spec, top, rowHeight, width);
     } else {
-      var samples = combineSamples(function (w) {
-        return isOn(w) ? timeSamples(w, width, rowHeight, t) : null;
-      });
-      if (samples) drawTime(samples, top, rowHeight, width, [], 2.5);
+      // Lines up to the finest detail the screen can show, two pixels a cycle.
+      var dt = SCREEN_SEC / width;
+      var result = combine(width / (2 * SCREEN_SEC), t,
+        function (w) { return timeSamples(w, width, t); },
+        function (spec) { return synthesize(spec, width + 1, dt); });
+      if (result) drawTime(result.samples, top, rowHeight, width, 2.5);
     }
   }
 
@@ -402,19 +446,18 @@
     w.gain.gain.value = ampOf(w) * 0.15;
   }
 
-  // One period of each wave at the audio rate, combined the same way the picture is.
+  // The combined wave at the audio rate, built from its spectrum so it is
+  // combined exactly as the picture is. Only lines below Nyquist are summed, so
+  // nothing aliases (an oscillator is band-limited the same way), and the loop
+  // holds a whole number of cycles of every line, so it joins without a click.
   function combinedBuffer() {
     var rate = audio.sampleRate;
-    var samples = combineSamples(function (w) {
-      if (!isOn(w)) return null;
-      var f = freqOf(w) * TONE_SCALE;
-      var n = Math.round(rate / f);
-      var out = new Float32Array(n);
-      for (var i = 0; i < n; i++) out[i] = ampOf(w) * shape(w.type.value, TAU * f * i / rate);
-      return out;
-    });
-    if (!samples) return null;
-    var buffer = audio.createBuffer(1, samples.length, rate);
+    // Spectra are worked in slider hertz; the tone is the same lines, faster.
+    var combined = combine(rate / 2 / TONE_SCALE * 0.999, 0);
+    if (!combined) return null;
+    var count = Math.round(rate * TONE_LOOP_SEC);
+    var samples = synthesize(combined.spec, count, TONE_SCALE / rate);
+    var buffer = audio.createBuffer(1, count, rate);
     buffer.copyToChannel(samples, 0);
     return buffer;
   }
@@ -431,8 +474,10 @@
     ensureAudio();
     var buffer = combinedBuffer();
     if (!buffer) return;
+    var peak = 0;
+    buffer.getChannelData(0).forEach(function (v) { peak = Math.max(peak, Math.abs(v)); });
     var gain = audio.createGain();
-    gain.gain.value = 0.15;
+    gain.gain.value = peak > 0 ? Math.min(0.15, 0.95 / peak) : 0;
     combinedSource = audio.createBufferSource();
     combinedSource.buffer = buffer;
     combinedSource.loop = true;
