@@ -84,8 +84,16 @@ function fakeOffline() {
     const done = fakeBuffer(frames / rate, rate);
     return {
       destination: node(),
-      createBufferSource() { return { ...node(), buffer: null, start() {} }; },
+      sampleRate: rate,
+      createBufferSource() { return { ...node(), buffer: null, playbackRate: param(1), start() {} }; },
       createBiquadFilter() { return { ...node(), type: '', frequency: param(0), Q: param(0) }; },
+      createGain: node,
+      createDelay() { return { ...node(), delayTime: param(0) }; },
+      createConvolver() { return { ...node(), buffer: null }; },
+      createDynamicsCompressor() {
+        return { ...node(), threshold: param(0), knee: param(0), ratio: param(0), attack: param(0), release: param(0) };
+      },
+      createBuffer(ch, length, r) { return fakeBuffer(length / r, r); },
       startRendering() { return Promise.resolve(done); }
     };
   };
@@ -613,6 +621,57 @@ console.log('\niOS: the graph and the background element never sound together');
   bg.settlePlay();
   await settle();
   check('stop leaves neither the graph nor the element playing', !state().playing && bg.paused);
+}
+
+console.log('\nBackground play: the choices, and what each does when the screen locks');
+{
+  const { $ } = await boot({ hash: '#v=3&t=d', handlers: clipHandlers() });
+  await settle();
+  check('off iOS the choices are not shown', $('bg-opts').hidden);
+}
+{
+  const { $, win, app, state } = await boot({ hash: '#v=3&t=d', userAgent: IPHONE, handlers: clipHandlers() });
+  await settle();
+  const bg = instrumentBg(win);
+  setHidden(win, false);
+  check('on iOS they are shown, playing on without effects by default', !$('bg-opts').hidden && $('bg-raw').checked && !$('bg-fx').checked);
+
+  $('bg-raw').click();
+  check('unticked, neither is on', !$('bg-raw').checked && !$('bg-fx').checked);
+  app.togglePlay(); bg.settlePlay(); await settle();
+  app.seek(7);
+  setHidden(win, true);
+  await settle();
+  check('with neither, locking the screen pauses', !state().playing && !state().bgActive && bg.paused);
+  check('and keeps the place', Math.abs(state().position - 7) < 0.01, String(state().position));
+  setHidden(win, false);
+
+  // Pitch up an octave, so the copy runs twice as fast as the track.
+  $('pitch').value = '12';
+  $('pitch').dispatchEvent(new win.Event('input', { bubbles: true }));
+  $('bg-fx').click();
+  check('the two are one or the other', $('bg-fx').checked && !$('bg-raw').checked);
+  check('a copy is being made', /Preparing/.test($('bg-status').textContent), $('bg-status').textContent);
+  check('until it is ready the plain file is held', state().bgSrc === 'raw');
+  await new Promise((r) => setTimeout(r, 800)); await settle();
+  check('then the copy is ready and held', state().bgSrc === 'fx' && /ready/.test($('bg-status').textContent), state().bgSrc + ' / ' + $('bg-status').textContent);
+
+  app.togglePlay(); bg.settlePlay(); await settle();
+  app.seek(10);
+  setHidden(win, true);
+  await settle();
+  check('locked, the copy plays', state().bgActive && state().playing && !bg.muted);
+  check('from the same point in the track, at copy time', Math.abs(bg.currentTime - 5) < 0.01, String(bg.currentTime));
+  check('and the place reads in track time', Math.abs(state().position - 10) < 0.01, String(state().position));
+  bg.currentTime = 6;
+  setHidden(win, false);
+  await settle();
+  check('unlocked, the graph picks up in track time', !state().bgActive && state().playing && Math.abs(state().position - 12) < 0.01, String(state().position));
+
+  $('echo-on').click();
+  check('a change drops back to the plain file until a new copy is made', state().bgSrc === 'raw' && /Preparing/.test($('bg-status').textContent));
+  check('the choice is remembered', win.localStorage.getItem('aud-bg') === 'fx');
+  $('stop').click();
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
