@@ -125,6 +125,9 @@
   <!-- iOS stops Web Audio the moment the page is hidden. A plain audio element
        keeps playing there, so the track is handed to this one at the door. -->
   <audio id="bg-audio" preload="auto" playsinline hidden></audio>
+  <!-- Also iOS: Web Audio there gets no lock-screen player, so while the page
+       is open the effects chain is played through this element. -->
+  <audio id="live-audio" playsinline hidden></audio>
 
   <script src="../../assets/js/audio.js"></script>
 </body>
