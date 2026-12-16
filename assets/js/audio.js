@@ -73,7 +73,8 @@
     danger: $('danger'), delBtn: $('del-btn'), delPass: $('del-pass'), delNote: $('del-note'),
     key: $('key'),
     shared: $('shared'), sharedTitle: $('shared-title'), sharedDetail: $('shared-detail'), sharedNote: $('shared-note'),
-    bg: $('bg-audio')
+    bg: $('bg-audio'),
+    bgOpts: $('bg-opts'), bgRaw: $('bg-raw'), bgFx: $('bg-fx'), bgStatus: $('bg-status')
   };
 
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -142,9 +143,9 @@
     nodes = {
       gain: ctx.createGain(),
       filter: ctx.createBiquadFilter(),
-      echo: makeEcho(),
-      reverb: makeReverb(),
-      limiter: makeLimiter(),
+      echo: makeEcho(ctx),
+      reverb: makeReverb(ctx),
+      limiter: makeLimiter(ctx),
       analyser: ctx.createAnalyser()
     };
     nodes.analyser.fftSize = 2048;
@@ -166,14 +167,16 @@
   // A safety limiter in front of the output. A resonant filter can add 20 dB
   // at its cutoff and a long echo can pile up its repeats, and either would
   // otherwise clip; below a dB under full scale it does nothing.
-  function makeLimiter() {
-    var c = ctx.createDynamicsCompressor();
-    c.threshold.value = -1;
-    c.knee.value = 0;
-    c.ratio.value = 20;
-    c.attack.value = 0.002;
-    c.release.value = 0.1;
-    return c;
+  // Each stage is made in the context it is given: the live one, or the
+  // offline one that renders a track for background play.
+  function makeLimiter(c) {
+    var l = c.createDynamicsCompressor();
+    l.threshold.value = -1;
+    l.knee.value = 0;
+    l.ratio.value = 20;
+    l.attack.value = 0.002;
+    l.release.value = 0.1;
+    return l;
   }
 
   // Dry and wet as an equal-power crossfade: the wet signal is a delayed or
@@ -186,11 +189,11 @@
   }
 
   // A delay that feeds itself, crossfaded against the dry signal.
-  function makeEcho() {
+  function makeEcho(c) {
     var e = {
-      input: ctx.createGain(), output: ctx.createGain(),
-      dry: ctx.createGain(), wet: ctx.createGain(),
-      delay: ctx.createDelay(ECHO_MAX_SEC), feedback: ctx.createGain()
+      input: c.createGain(), output: c.createGain(),
+      dry: c.createGain(), wet: c.createGain(),
+      delay: c.createDelay(ECHO_MAX_SEC), feedback: c.createGain()
     };
     e.input.connect(e.dry);
     e.dry.connect(e.output);
@@ -204,11 +207,11 @@
 
   // Convolution with a made-up room: noise that dies away exponentially, 60 dB
   // down by the end of the tail, after a short pre-delay.
-  function makeReverb() {
+  function makeReverb(c) {
     var r = {
-      input: ctx.createGain(), output: ctx.createGain(),
-      dry: ctx.createGain(), wet: ctx.createGain(),
-      pre: ctx.createDelay(REVERB_MAX_PRE), convolver: ctx.createConvolver(),
+      input: c.createGain(), output: c.createGain(),
+      dry: c.createGain(), wet: c.createGain(),
+      pre: c.createDelay(REVERB_MAX_PRE), convolver: c.createConvolver(),
       irKey: '', timer: null
     };
     r.input.connect(r.dry);
@@ -220,13 +223,13 @@
     return r;
   }
 
-  function impulseResponse(seconds) {
-    var rate = ctx.sampleRate;
+  function impulseResponse(c, seconds) {
+    var rate = c.sampleRate;
     var n = Math.max(1, Math.round(seconds * rate));
-    var ir = ctx.createBuffer(2, n, rate);
+    var ir = c.createBuffer(2, n, rate);
     var k = Math.log(1000) / n;
-    for (var c = 0; c < 2; c++) {
-      var data = ir.getChannelData(c);
+    for (var ch = 0; ch < 2; ch++) {
+      var data = ir.getChannelData(ch);
       for (var i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-k * i);
     }
     return ir;
@@ -237,18 +240,22 @@
   // inside each stage is made once.
   function wire() {
     if (!nodes) return;
-    var stages = [];
-    if (filterType()) stages.push({ input: nodes.filter, output: nodes.filter });
-    if (el.echoOn.checked) stages.push(nodes.echo);
-    if (el.revOn.checked) stages.push(nodes.reverb);
-
     [nodes.gain, nodes.filter, nodes.echo.output, nodes.reverb.output].forEach(function (n) { n.disconnect(); });
-    var head = nodes.gain;
+    chain(nodes);
+  }
+
+  // Connects volume → the stages that are on → limiter, in a set of nodes.
+  function chain(n) {
+    var stages = [];
+    if (filterType()) stages.push({ input: n.filter, output: n.filter });
+    if (el.echoOn.checked) stages.push(n.echo);
+    if (el.revOn.checked) stages.push(n.reverb);
+    var head = n.gain;
     stages.forEach(function (stage) {
       head.connect(stage.input);
       head = stage.output;
     });
-    head.connect(nodes.limiter);
+    head.connect(n.limiter);
   }
 
   function applyVolume() {
@@ -265,18 +272,24 @@
     show(el.freq, formatHz(filterHz()));
     show(el.q, formatQ(type || 'lowpass', filterQ()));
     el.freq.disabled = el.q.disabled = !type;
-    if (!nodes) return;
-    if (type) nodes.filter.type = type.replace(/-.*/, '');
-    nodes.filter.frequency.value = filterHz();
-    nodes.filter.Q.value = filterQ();
+    if (nodes) setFilter(nodes.filter);
+  }
+
+  function setFilter(f) {
+    var type = filterType();
+    if (type) f.type = type.replace(/-.*/, '');
+    f.frequency.value = filterHz();
+    f.Q.value = filterQ();
   }
 
   function applyEcho() {
     show(el.echoTime, Math.round(num(el.echoTime)) + ' ms');
     show(el.echoFb, num(el.echoFb).toFixed(2));
     show(el.echoMix, Math.round(num(el.echoMix) * 100) + '%');
-    if (!nodes) return;
-    var e = nodes.echo;
+    if (nodes) setEcho(nodes.echo);
+  }
+
+  function setEcho(e) {
     e.delay.delayTime.value = num(el.echoTime) / 1000;
     e.feedback.gain.value = num(el.echoFb);
     setMix(e, num(el.echoMix));
@@ -287,10 +300,13 @@
     show(el.revPre, Math.round(num(el.revPre)) + ' ms');
     show(el.revMix, Math.round(num(el.revMix) * 100) + '%');
     if (!nodes) return;
-    var r = nodes.reverb;
+    setReverb(nodes.reverb);
+    if (el.revOn.checked) refreshReverb(false);
+  }
+
+  function setReverb(r) {
     r.pre.delayTime.value = num(el.revPre) / 1000;
     setMix(r, num(el.revMix));
-    if (el.revOn.checked) refreshReverb(false);
   }
 
   // A new impulse response is a few hundred thousand random numbers, so while
@@ -305,7 +321,7 @@
       return;
     }
     r.irKey = key;
-    r.convolver.buffer = impulseResponse(num(el.revSize));
+    r.convolver.buffer = impulseResponse(ctx, num(el.revSize));
   }
 
   // Resampling rather than a phase vocoder: pitch and tempo move together.
@@ -512,6 +528,7 @@
       showTime();
       txAdopt(entry);
       updateMediaSession();
+      scheduleFx();
       if (autostart) startPlayback(0);
     }).catch(function () {
       if (token !== loadToken) return;
@@ -543,7 +560,7 @@
 
   function position() {
     if (!buffer) return 0;
-    if (bgActive) return el.bg.currentTime || 0;
+    if (bgActive) return clamp(bgTrackTime(), 0, buffer.duration);
     if (!playing) return offset;
     return clamp(offset + (ctx.currentTime - startedAt) * rateNow, 0, buffer.duration);
   }
@@ -582,7 +599,7 @@
 
   // On iOS a hidden page cannot run the graph, so the element takes the track.
   function startPlayback(sec) {
-    if (document.hidden && IOS && bgUrl) startBg(sec);
+    if (document.hidden && IOS && bgUrl && bgMode() !== 'off') startBg(sec);
     else startAt(sec);
   }
 
@@ -658,6 +675,7 @@
   var IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   var bgUrl = null;       // object URL of the current track, iOS only
+  var bgSrc = 'raw';      // which file the element holds: 'raw' (bgUrl) or 'fx' (fx.url)
   var bgActive = false;   // the element, not the graph, has the track
   var bgPrimed = false;   // the element has played once from a real gesture
   var priming = false;    // the muted unlock play is in flight, so leave it be
@@ -666,6 +684,7 @@
     releaseBg();
     bgUrl = URL.createObjectURL(new Blob([bytes], { type: type || 'audio/mpeg' }));
     el.bg.src = bgUrl;
+    bgSrc = 'raw';
   }
 
   function releaseBg() {
@@ -676,6 +695,154 @@
     el.bg.load();
     if (bgUrl) URL.revokeObjectURL(bgUrl);
     bgUrl = null;
+    bgSrc = 'raw';
+    dropFx();
+  }
+
+  // --- what happens when the screen locks ----------------------------------------
+  //
+  // iOS only: elsewhere the graph keeps running in the background by itself.
+  //   off   playback pauses
+  //   raw   the element plays the file as it is: no filter, echo or reverb
+  //   fx    the element plays a copy rendered offline through the same effects,
+  //         re-rendered a moment after any setting changes; until a copy for
+  //         the current settings is ready, the plain file plays instead
+
+  var BG_STORE = 'aud-bg';
+  var fx = { url: null, key: '', rate: 1, token: 0, timer: null };
+
+  function bgMode() { return el.bgFx.checked ? 'fx' : el.bgRaw.checked ? 'raw' : 'off'; }
+
+  function bgStatus(text) { el.bgStatus.textContent = text || ''; }
+
+  // The element's time is track time, except in a rendered copy, which has the
+  // pitch baked in and so runs `fx.rate` times shorter.
+  function bgScale() { return bgSrc === 'fx' ? fx.rate : 1; }
+  function bgTrackTime() { return (el.bg.currentTime || 0) * bgScale(); }
+
+  // Everything the rendered copy depends on.
+  function fxKey() {
+    return JSON.stringify([current, filterType(), filterHz(), filterQ(),
+      el.echoOn.checked, el.echoTime.value, el.echoFb.value, el.echoMix.value,
+      el.revOn.checked, el.revSize.value, el.revPre.value, el.revMix.value,
+      rateNow, el.volume.value]);
+  }
+
+  function fxReady() { return !!fx.url && fx.key === fxKey(); }
+
+  // Points the element at the copy that matches the settings, or at the plain
+  // file. Never while it is the output: a swap would restart it.
+  function pickBgSrc() {
+    if (!bgUrl || bgActive) return;
+    var want = bgMode() === 'fx' && fxReady() ? 'fx' : 'raw';
+    if (want === bgSrc) return;
+    el.bg.src = want === 'fx' ? fx.url : bgUrl;
+    bgSrc = want;
+    syncBg();
+  }
+
+  function dropFx() {
+    clearTimeout(fx.timer);
+    fx.token++;
+    if (fx.url) URL.revokeObjectURL(fx.url);
+    fx.url = null;
+    fx.key = '';
+    bgStatus('');
+  }
+
+  // Called after anything that could change the copy. Renders once the
+  // settings have been still for a moment.
+  function scheduleFx() {
+    if (!IOS) return;
+    pickBgSrc();
+    if (bgMode() !== 'fx' || !buffer) { clearTimeout(fx.timer); fx.token++; bgStatus(''); return; }
+    if (fxReady()) { bgStatus('Effects are ready for when the screen locks.'); return; }
+    clearTimeout(fx.timer);
+    fx.token++;
+    bgStatus('Preparing effects for when the screen locks…');
+    fx.timer = setTimeout(renderFx, 700);
+  }
+
+  // How long the effects ring on after the track: the echo until its repeats
+  // are 60 dB down, the reverb for its pre-delay and size. Capped at 30 s.
+  function fxTail() {
+    var tail = 0;
+    if (el.echoOn.checked) {
+      var fb = num(el.echoFb);
+      var repeats = fb > 0.001 ? Math.ceil(Math.log(0.001) / Math.log(fb)) : 1;
+      tail += num(el.echoTime) / 1000 * (repeats + 1);
+    }
+    if (el.revOn.checked) tail += num(el.revPre) / 1000 + num(el.revSize);
+    return Math.min(30, tail);
+  }
+
+  function renderFx() {
+    var token = ++fx.token;
+    var key = fxKey();
+    var rate = rateNow;
+    var Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    try {
+      var sr = buffer.sampleRate;
+      var off = new Offline(2, Math.max(1, Math.ceil((buffer.duration / rate + fxTail()) * sr)), sr);
+      var n = { gain: off.createGain(), filter: off.createBiquadFilter(), echo: makeEcho(off),
+        reverb: makeReverb(off), limiter: makeLimiter(off) };
+      n.gain.gain.value = num(el.volume);
+      setFilter(n.filter);
+      setEcho(n.echo);
+      setReverb(n.reverb);
+      if (el.revOn.checked) n.reverb.convolver.buffer = impulseResponse(off, num(el.revSize));
+      chain(n);
+      n.limiter.connect(off.destination);
+      var src = off.createBufferSource();
+      src.buffer = buffer;
+      src.playbackRate.value = rate;
+      src.connect(n.gain);
+      src.start(0);
+      off.startRendering().then(function (rendered) {
+        if (token !== fx.token) return;
+        if (fx.url) URL.revokeObjectURL(fx.url);
+        fx.url = URL.createObjectURL(new Blob([wavOf(rendered)], { type: 'audio/wav' }));
+        fx.key = key;
+        fx.rate = rate;
+        pickBgSrc();
+        bgStatus('Effects are ready for when the screen locks.');
+      }, function () {
+        if (token === fx.token) bgStatus('The effects could not be prepared, so the plain track will play.');
+      });
+    } catch (e) {
+      bgStatus('The effects could not be prepared, so the plain track will play.');
+    }
+  }
+
+  // 16-bit PCM WAV of a rendered buffer, its channels interleaved.
+  function wavOf(audio) {
+    var channels = audio.numberOfChannels;
+    var frames = audio.length;
+    var bytes = frames * channels * 2;
+    var buf = new ArrayBuffer(44 + bytes);
+    var view = new DataView(buf);
+    function str(at, text) { for (var i = 0; i < text.length; i++) view.setUint8(at + i, text.charCodeAt(i)); }
+    str(0, 'RIFF'); view.setUint32(4, 36 + bytes, true); str(8, 'WAVE');
+    str(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, channels, true);
+    view.setUint32(24, audio.sampleRate, true); view.setUint32(28, audio.sampleRate * channels * 2, true);
+    view.setUint16(32, channels * 2, true); view.setUint16(34, 16, true);
+    str(36, 'data'); view.setUint32(40, bytes, true);
+    var pcm = new Int16Array(buf, 44);
+    for (var c = 0; c < channels; c++) {
+      var data = audio.getChannelData(c);
+      for (var i = 0; i < frames; i++) {
+        var v = clamp(data[i], -1, 1);
+        pcm[i * channels + c] = v < 0 ? v * 0x8000 : v * 0x7fff;
+      }
+    }
+    return buf;
+  }
+
+  function setBgMode(mode) {
+    el.bgRaw.checked = mode === 'raw';
+    el.bgFx.checked = mode === 'fx';
+    try { localStorage.setItem(BG_STORE, mode); } catch (e) {}
+    scheduleFx();
   }
 
   // iOS lets a media element play only after it has played from a gesture, and
@@ -701,16 +868,19 @@
 
   function syncBg() {
     if (!bgUrl) return;
-    el.bg.volume = num(el.volume);
-    el.bg.playbackRate = rateNow;
+    // A rendered copy already has the volume and the pitch in it.
+    var copy = bgSrc === 'fx';
+    el.bg.volume = copy ? 1 : num(el.volume);
+    el.bg.playbackRate = copy ? 1 : rateNow;
     el.bg.preservesPitch = false;
   }
 
   function startBg(sec) {
+    pickBgSrc();
     bgActive = true;
     el.bg.muted = false;
     syncBg();
-    el.bg.currentTime = Math.max(0, sec || 0);
+    el.bg.currentTime = Math.max(0, sec || 0) / bgScale();
     var p = el.bg.play();
     if (p && p.catch) {
       p.catch(function () {
@@ -752,8 +922,8 @@
   // Stopped by something other than this page: the lock screen, a call.
   el.bg.addEventListener('pause', function () {
     if (!bgActive || el.bg.ended) return;
+    offset = Math.min(bgTrackTime(), buffer ? buffer.duration : Infinity);
     bgActive = false;
-    offset = el.bg.currentTime || 0;
     setPlaying(false);
   });
 
@@ -763,15 +933,19 @@
 
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) {
-      if (playing && IOS && !bgActive && bgUrl) {
-        var at = position();
-        stopSource();
-        startBg(at);
+      if (playing && IOS && !bgActive) {
+        if (bgUrl && bgMode() !== 'off') {
+          var at = position();
+          stopSource();
+          startBg(at);
+        } else {
+          pause();
+        }
       }
       return;
     }
     if (bgActive) {
-      var back = el.bg.currentTime || 0;
+      var back = Math.min(bgTrackTime(), buffer ? buffer.duration : Infinity);
       stopBg();
       offset = back;
       if (playing) startAt(back);
@@ -1546,6 +1720,22 @@
   [el.revSize, el.revPre, el.revMix].forEach(function (input) { input.addEventListener('input', applyReverb); });
   el.pitch.addEventListener('input', applyPitch);
 
+  // Background play. The choices only mean something on iOS, so only iOS
+  // shows them. Every effect, pitch and volume control can change the
+  // rendered copy; these listeners run after the ones above have applied it.
+  if (IOS) {
+    el.bgOpts.hidden = false;
+    var savedBg = '';
+    try { savedBg = localStorage.getItem(BG_STORE) || ''; } catch (e) {}
+    if (savedBg === 'off' || savedBg === 'raw' || savedBg === 'fx') setBgMode(savedBg);
+  }
+  el.bgRaw.addEventListener('change', function () { setBgMode(el.bgRaw.checked ? 'raw' : 'off'); });
+  el.bgFx.addEventListener('change', function () { setBgMode(el.bgFx.checked ? 'fx' : 'off'); });
+  ['input', 'change'].forEach(function (type) {
+    el.effects.addEventListener(type, scheduleFx);
+    el.volume.addEventListener(type, scheduleFx);
+  });
+
   el.txOn.addEventListener('change', function () {
     if (!tx) return;
     if (el.txOn.checked) { txBegin(); return; }
@@ -1600,7 +1790,7 @@
     encodeState: encodeState, decodeState: decodeState, applyState: applyState,
     addTracks: addTracks, removeAt: removeAt, moveAt: moveAt, playIndex: playIndex, newEntry: newEntry,
     txPump: txPump, txFollow: txFollow, seek: seek, togglePlay: togglePlay,
-    state: function () { return { queue: queue, current: current, playing: playing, position: position(), tx: tx, shareId: shareId }; },
+    state: function () { return { queue: queue, current: current, playing: playing, position: position(), tx: tx, shareId: shareId, bgSrc: bgSrc, bgActive: bgActive }; },
     endTrack: function () { if (source && source.onended) source.onended(); }
   };
 })();

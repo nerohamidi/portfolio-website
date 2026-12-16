@@ -52,6 +52,13 @@
         <span class="muted" id="tx-status"></span>
       </p>
       <p class="muted">Off until you tick it. Then short windows of the track's centre band go to Gemini, and the words appear under the picture as they are sung.</p>
+
+      <fieldset id="bg-opts" hidden>
+        <legend>When the screen locks <span class="muted">(iPhone and iPad only)</span></legend>
+        <p><label><input type="checkbox" id="bg-raw" checked> Keep playing, effects off</label></p>
+        <p><label><input type="checkbox" id="bg-fx"> Keep playing with effects</label> <span class="muted" id="bg-status"></span></p>
+        <p class="muted">iOS stops the page's own audio processing once the page is hidden. With neither box ticked, playback pauses. With effects, a copy of the track is first made with your current settings, which takes a few seconds and is redone after any change; until it is ready, the plain track plays.</p>
+      </fieldset>
     </section>
 
     <section id="effects" hidden>
