@@ -62,6 +62,9 @@ function fakeContext(win) {
       return { ...node(), type: 'lowpass', frequency: param(350), Q: param(1),
         getFrequencyResponse(hz, mag) { mag.fill(1); } };
     },
+    createDynamicsCompressor() {
+      return { ...node(), threshold: param(-24), knee: param(30), ratio: param(12), attack: param(0.003), release: param(0.25) };
+    },
     createAnalyser() {
       return { ...node(), fftSize: 2048, frequencyBinCount: 1024,
         getByteTimeDomainData() {}, getByteFrequencyData() {} };

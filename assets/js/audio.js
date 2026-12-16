@@ -144,6 +144,7 @@
       filter: ctx.createBiquadFilter(),
       echo: makeEcho(),
       reverb: makeReverb(),
+      limiter: makeLimiter(),
       analyser: ctx.createAnalyser()
     };
     nodes.analyser.fftSize = 2048;
@@ -152,6 +153,7 @@
     // (Web Audio's default is 70 dB, -100 to -30.)
     nodes.analyser.minDecibels = -90;
     nodes.analyser.maxDecibels = -30;
+    nodes.limiter.connect(nodes.analyser);
     nodes.analyser.connect(ctx.destination);
     applyVolume();
     applyFilter();
@@ -159,6 +161,28 @@
     applyReverb();
     wire();
     return ctx;
+  }
+
+  // A safety limiter in front of the output. A resonant filter can add 20 dB
+  // at its cutoff and a long echo can pile up its repeats, and either would
+  // otherwise clip; below a dB under full scale it does nothing.
+  function makeLimiter() {
+    var c = ctx.createDynamicsCompressor();
+    c.threshold.value = -1;
+    c.knee.value = 0;
+    c.ratio.value = 20;
+    c.attack.value = 0.002;
+    c.release.value = 0.1;
+    return c;
+  }
+
+  // Dry and wet as an equal-power crossfade: the wet signal is a delayed or
+  // smeared copy, close to uncorrelated with the dry one, so their powers add,
+  // and cos/sin gains keep the total steady where a linear fade would dip 3 dB
+  // halfway.
+  function setMix(stage, mix) {
+    stage.dry.gain.value = Math.cos(mix * Math.PI / 2);
+    stage.wet.gain.value = Math.sin(mix * Math.PI / 2);
   }
 
   // A delay that feeds itself, crossfaded against the dry signal.
@@ -224,7 +248,7 @@
       head.connect(stage.input);
       head = stage.output;
     });
-    head.connect(nodes.analyser);
+    head.connect(nodes.limiter);
   }
 
   function applyVolume() {
@@ -255,8 +279,7 @@
     var e = nodes.echo;
     e.delay.delayTime.value = num(el.echoTime) / 1000;
     e.feedback.gain.value = num(el.echoFb);
-    e.wet.gain.value = num(el.echoMix);
-    e.dry.gain.value = 1 - num(el.echoMix);
+    setMix(e, num(el.echoMix));
   }
 
   function applyReverb() {
@@ -266,8 +289,7 @@
     if (!nodes) return;
     var r = nodes.reverb;
     r.pre.delayTime.value = num(el.revPre) / 1000;
-    r.wet.gain.value = num(el.revMix);
-    r.dry.gain.value = 1 - num(el.revMix);
+    setMix(r, num(el.revMix));
     if (el.revOn.checked) refreshReverb(false);
   }
 
@@ -980,12 +1002,14 @@
   // The centre band, rendered once at the rate it is posted at, so a window is
   // a slice of it. A stereo track feeding a mono destination is summed to
   // (L+R)/2, which is the middle; the two crossover pairs take off the bass and
-  // the top.
+  // the top. The filtering is done at the track's own rate and only then is the
+  // band resampled to 16 kHz, so the low pass is also the anti-aliasing filter:
+  // anything above 8 kHz is already well down when it would fold back.
   function txBuildBand() {
     if (txBandBusy || !buffer) return;
     txBandBusy = true;
     var mine = tx;
-    var frames = Math.max(1, Math.round(buffer.duration * TX_RATE));
+    var Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     var done = function (rendered) {
       if (mine !== tx) return;
       txBandBusy = false;
@@ -995,23 +1019,29 @@
       txStatus('This track could not be prepared for transcription.');
       txSync();
     };
-    try {
-      var off = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, frames, TX_RATE);
+    // Plays `input` through `filters` into a mono context at `rate`.
+    function render(input, rate, filters) {
+      var off = new Offline(1, Math.max(1, Math.round(input.duration * rate)), rate);
       var src = off.createBufferSource();
-      src.buffer = buffer;
+      src.buffer = input;
       var head = src;
-      [['highpass', TX_BAND_LOW], ['highpass', TX_BAND_LOW], ['lowpass', TX_BAND_HIGH], ['lowpass', TX_BAND_HIGH]]
-        .forEach(function (spec) {
-          var f = off.createBiquadFilter();
-          f.type = spec[0];
-          f.frequency.value = spec[1];
-          f.Q.value = BUTTERWORTH_Q_DB;
-          head.connect(f);
-          head = f;
-        });
+      filters.forEach(function (spec) {
+        var f = off.createBiquadFilter();
+        f.type = spec[0];
+        f.frequency.value = spec[1];
+        f.Q.value = BUTTERWORTH_Q_DB;
+        head.connect(f);
+        head = f;
+      });
       head.connect(off.destination);
       src.start(0);
-      off.startRendering().then(done, function () { done(null); });
+      return off.startRendering();
+    }
+    try {
+      render(buffer, buffer.sampleRate,
+        [['highpass', TX_BAND_LOW], ['highpass', TX_BAND_LOW], ['lowpass', TX_BAND_HIGH], ['lowpass', TX_BAND_HIGH]])
+        .then(function (band) { return mine === tx ? render(band, TX_RATE, []) : null; })
+        .then(done, function () { done(null); });
     } catch (e) {
       done(null);
     }
